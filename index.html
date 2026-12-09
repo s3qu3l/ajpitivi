@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Panel</title>
+<style>
+:root{--bg:#05060a;--text:#fff;--dim:rgba(255,255,255,.62);--faint:rgba(255,255,255,.38);--rim:rgba(255,255,255,.16);--accent:#0a84ff;--green:#30d158;--orange:#ff9f0a;--pink:#ff375f}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:15px/1.45 Inter,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;background:radial-gradient(40% 40% at 15% 15%,rgba(61,43,255,.45),transparent 70%),radial-gradient(35% 35% at 90% 30%,rgba(255,45,120,.30),transparent 70%),radial-gradient(40% 40% at 40% 100%,rgba(0,199,190,.25),transparent 70%);filter:blur(30px)}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 16px 64px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.logo{font-weight:800;font-size:24px;letter-spacing:-.6px;background:linear-gradient(90deg,#fff,#64d2ff,#bf5af2);-webkit-background-clip:text;background-clip:text;color:transparent}
+header .sub{color:var(--dim);font-size:13px}
+.sp{flex:1}
+.glass{background:linear-gradient(135deg,rgba(255,255,255,.12),rgba(255,255,255,.05));border:1px solid var(--rim);border-radius:24px;backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4)}
+.card{padding:18px 20px;margin-bottom:12px}
+h2{font-size:17px;margin:0 0 4px}
+p.hint{color:var(--dim);margin:0 0 14px;font-size:13px}
+input{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--rim);background:rgba(255,255,255,.06);color:var(--text);font:inherit;outline:none}
+input:focus{border-color:rgba(255,255,255,.7);background:rgba(255,255,255,.1)}
+input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.5px;text-transform:uppercase}
+label{display:block;font-size:12px;color:var(--dim);margin:0 0 5px 4px}
+.row{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px}
+button{appearance:none;border:1px solid var(--rim);background:rgba(255,255,255,.09);color:var(--text);padding:9px 16px;border-radius:999px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;transition:transform .15s,background .15s;white-space:nowrap}
+button:hover{background:rgba(255,255,255,.18);transform:scale(1.03)}
+button:disabled{opacity:.5;cursor:wait;transform:none}
+button.primary{background:#fff;color:#000;border-color:#fff}
+button.danger{background:rgba(255,55,95,.18);border-color:rgba(255,55,95,.4);color:#ff8aa1}
+button.small{padding:6px 12px;font-size:13px}
+.toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:9;padding:12px 18px;border-radius:999px;background:#000;border:1px solid rgba(255,255,255,.12);box-shadow:0 10px 40px rgba(0,0,0,.6);font-weight:600;font-size:14px;max-width:92vw;transition:opacity .3s}
+.toast.err{color:#ff8aa1}
+.dev{padding:16px 18px;margin-bottom:10px}
+.dev-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;cursor:pointer}
+.dev-ico{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.08);display:grid;place-items:center;font-size:19px;flex:none}
+.dev-main{flex:1;min-width:180px}
+.dev-name{font-weight:600;font-size:16px}
+.mac{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);font-size:13px;letter-spacing:.5px}
+.meta{color:var(--faint);font-size:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid transparent}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.c-green{color:var(--green);background:rgba(48,209,88,.12);border-color:rgba(48,209,88,.3)}
+.c-gray{color:var(--dim);background:rgba(255,255,255,.06);border-color:var(--rim)}
+.c-orange{color:var(--orange);background:rgba(255,159,10,.12);border-color:rgba(255,159,10,.3)}
+.dev-body{display:none;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
+.dev.open .dev-body{display:block}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.empty{text-align:center;color:var(--dim);padding:40px 20px}
+.center{max-width:460px;margin:10vh auto 0;padding:28px}
+.foot{color:var(--faint);font-size:12px;margin-top:26px;text-align:center}
+code{font-family:ui-monospace,Menlo,monospace;background:rgba(255,255,255,.08);padding:2px 6px;border-radius:6px;font-size:12px}
+details summary{cursor:pointer;color:var(--dim);font-size:13px;margin:6px 0 10px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast hidden" id="toast"></div>
+<script src="crypto.js"></script>
+<script>
+/*
+ * Panel zdalnej konfiguracji – działa w całości w przeglądarce, dane trzyma w tym repozytorium.
+ * Wszystko, co trafia do repozytorium, jest zaszyfrowane:
+ *  - data/index.json – lista urządzeń i token GitHuba (hasło panelu),
+ *  - d/<id>.json      – konfiguracja pojedynczego urządzenia (kod parowania z urządzenia).
+ */
+const $ = (s, el = document) => el.querySelector(s);
+const app = $('#app');
+const LS = 'ajpanel.repo';
+let state = { owner: '', repo: '', branch: 'main', password: null, pat: null, devices: [] };
+
+// ---------- pomocnicze ----------
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), err ? 6000 : 3500);
+}
+function plural(n, one, few, many) { if (n === 1) return one; const m10 = n % 10, m100 = n % 100; return m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many; }
+function ago(t) {
+  if (!t) return 'nigdy'; const d = (Date.now() - t) / 1000;
+  if (d < 60) return 'przed chwilą'; if (d < 3600) return Math.floor(d / 60) + ' min temu';
+  if (d < 86400) return Math.floor(d / 3600) + ' godz. temu'; return new Date(t).toLocaleDateString('pl-PL');
+}
+const b64utf8 = (s) => new TextDecoder().decode(AJ.unb64(s.replace(/\s/g, '')));
+async function busy(btn, fn) {
+  const all = [...document.querySelectorAll('button')]; all.forEach(b => b.disabled = true);
+  try { await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); } finally { all.forEach(b => b.disabled = false); }
+}
+
+// ---------- repozytorium ----------
+function detectRepo() {
+  try { const saved = JSON.parse(localStorage.getItem(LS) || 'null'); if (saved && saved.owner) return saved; } catch (e) {}
+  const host = location.hostname, seg = location.pathname.split('/').filter(Boolean)[0] || '';
+  if (host.endsWith('.github.io')) return { owner: host.replace('.github.io', ''), repo: seg || host, branch: 'main' };
+  return { owner: '', repo: '', branch: 'main' };
+}
+function saveRepo() { try { localStorage.setItem(LS, JSON.stringify({ owner: state.owner, repo: state.repo, branch: state.branch })); } catch (e) {} }
+
+async function gh(path, method = 'GET', body = null, auth = true) {
+  const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  if (auth && state.pat) headers.Authorization = 'Bearer ' + state.pat;
+  if (body) headers['Content-Type'] = 'application/json';
+  const r = await fetch(`https://api.github.com/repos/${state.owner}/${state.repo}/${path}`, { method, headers, body: body ? JSON.stringify(body) : null, cache: 'no-store' });
+  if (r.status === 404) return null;
+  if (r.status === 401) throw new Error('Token GitHuba jest nieprawidłowy albo wygasł – zaktualizuj go w ustawieniach panelu.');
+  if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error('Przekroczony limit zapytań GitHuba – spróbuj za kilka minut.');
+  if (!r.ok) throw new Error(`GitHub odpowiedział ${r.status}: ` + ((await r.json().catch(() => ({}))).message || ''));
+  return r.status === 204 ? {} : r.json();
+}
+async function readFile(path, auth = true) {
+  const f = await gh(`contents/${path}?ref=${encodeURIComponent(state.branch)}`, 'GET', null, auth);
+  return f ? JSON.parse(b64utf8(f.content)) : null;
+}
+/** Zapis wielu plików jednym commitem (jedna publikacja GitHub Pages). content === null usuwa plik. */
+async function commit(files, message) {
+  const ref = await gh(`git/ref/heads/${encodeURIComponent(state.branch)}`);
+  if (!ref) throw new Error(`Brak gałęzi „${state.branch}”. Repozytorium musi mieć choć jeden plik (np. README).`);
+  const base = ref.object.sha;
+  const parent = await gh(`git/commits/${base}`);
+  const tree = await gh('git/trees', 'POST', {
+    base_tree: parent.tree.sha,
+    tree: files.map(f => f.content === null
+      ? { path: f.path, mode: '100644', type: 'blob', sha: null }
+      : { path: f.path, mode: '100644', type: 'blob', content: f.content }),
+  });
+  const c = await gh('git/commits', 'POST', { message, tree: tree.sha, parents: [base] });
+  await gh(`git/refs/heads/${encodeURIComponent(state.branch)}`, 'PATCH', { sha: c.sha });
+}
+async function indexFile() {
+  const data = { pat: state.pat, devices: state.devices };
+  return { path: 'data/index.json', content: JSON.stringify(await AJ.sealIndex(state.password, data)) };
+}
+
+// ---------- ekrany ----------
+function renderRepoFields() {
+  return `<details ${state.owner ? '' : 'open'}><summary>Repozytorium: ${esc(state.owner || '?')}/${esc(state.repo || '?')} (${esc(state.branch)})</summary>
+    <div class="row"><div><label>Właściciel (login GitHub)</label><input id="owner" value="${esc(state.owner)}"></div>
+    <div><label>Repozytorium</label><input id="repo" value="${esc(state.repo)}"></div>
+    <div><label>Gałąź</label><input id="branch" value="${esc(state.branch)}"></div></div></details>`;
+}
+function readRepoFields() {
+  if ($('#owner')) { state.owner = $('#owner').value.trim(); state.repo = $('#repo').value.trim(); state.branch = $('#branch').value.trim() || 'main'; saveRepo(); }
+}
+
+function renderSetup() {
+  app.innerHTML = `<div class="glass center">
+    <div class="logo">ajpitiivi</div>
+    <h2 style="margin-top:14px">Pierwsze uruchomienie panelu</h2>
+    <p class="hint">Podaj token GitHuba z prawem zapisu do tego repozytorium oraz hasło panelu. Token zostanie zapisany w repozytorium <b>zaszyfrowany Twoim hasłem</b> – na innym komputerze wystarczy już samo hasło.</p>
+    ${renderRepoFields()}
+    <label>Token GitHuba (fine-grained, Contents: Read and write)</label><input id="pat" type="password" autocomplete="off" placeholder="github_pat_…">
+    <label style="margin-top:10px">Hasło panelu (min. 10 znaków)</label><input id="p1" type="password" autocomplete="new-password">
+    <label style="margin-top:10px">Powtórz hasło</label><input id="p2" type="password" autocomplete="new-password">
+    <div class="actions" style="margin-top:16px"><button class="primary" id="go">Utwórz panel</button></div>
+  </div>`;
+  $('#go').onclick = (e) => busy(e.target, async () => {
+    readRepoFields();
+    const pat = $('#pat').value.trim(), p1 = $('#p1').value, p2 = $('#p2').value;
+    if (!state.owner || !state.repo) throw new Error('Uzupełnij właściciela i nazwę repozytorium.');
+    if (!pat) throw new Error('Wklej token GitHuba.');
+    if (p1.length < 10) throw new Error('Hasło musi mieć co najmniej 10 znaków.');
+    if (p1 !== p2) throw new Error('Hasła się różnią.');
+    state.pat = pat; state.password = p1; state.devices = [];
+    await commit([await indexFile(), { path: '.nojekyll', content: '' }], 'Panel: utworzenie');
+    toast('Panel gotowy. Dodaj pierwsze urządzenie.');
+    renderMain();
+  });
+}
+
+function renderUnlock(indexEnc) {
+  app.innerHTML = `<div class="glass center">
+    <div class="logo">ajpitiivi</div>
+    <h2 style="margin-top:14px">Panel zdalnej konfiguracji</h2>
+    ${renderRepoFields()}
+    <label>Hasło panelu</label><input id="pw" type="password" autocomplete="current-password" autofocus>
+    <div class="actions" style="margin-top:16px"><button class="primary" id="go">Odblokuj</button></div>
+  </div>`;
+  const go = () => busy($('#go'), async () => {
+    const pw = $('#pw').value;
+    let data;
+    try { data = await AJ.openIndex(pw, indexEnc); } catch (e) { await new Promise(r => setTimeout(r, 1500)); throw new Error('Nieprawidłowe hasło.'); }
+    state.password = pw; state.pat = data.pat; state.devices = data.devices || [];
+    renderMain();
+  });
+  $('#go').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+}
+
+function chipFor(d) {
+  if (!d.account) return ['c-gray', 'Bez przypisanej listy'];
+  if (d.updated && Date.now() - d.updated < 120000) return ['c-orange', 'Publikowanie… (do 2 min)'];
+  return ['c-green', 'Opublikowane'];
+}
+
+function renderMain() {
+  const n = state.devices.length;
+  app.innerHTML = `
+  <header>
+    <div><div class="logo">ajpitiivi</div><div class="sub">Zdalna konfiguracja · ${n} ${plural(n, 'urządzenie', 'urządzenia', 'urządzeń')}</div></div>
+    <div class="sp"></div><button class="small" id="lock">Zablokuj</button>
+  </header>
+  <div class="glass card">
+    <h2>Dodaj urządzenie</h2>
+    <p class="hint">Oba kody znajomy znajdzie w aplikacji: na ekranie logowania albo w <b>Ustawienia → Urządzenie</b>.</p>
+    <div class="row">
+      <div><label>Kod MAC</label><input id="nmac" class="mono" placeholder="AA:BB:CC:DD:EE:FF"></div>
+      <div><label>Kod parowania</label><input id="ncode" class="mono" placeholder="XXXX-XXXX-XXXX"></div>
+      <div><label>Nazwa (np. „Marek – salon”)</label><input id="nlabel" maxlength="60"></div>
+    </div>
+    <button class="primary" id="add">Dodaj</button>
+  </div>
+  ${n ? '<input id="q" placeholder="Szukaj po nazwie, MAC lub serwerze…" style="margin-bottom:14px">' : ''}
+  <div id="list">${n ? '' : '<div class="glass empty">Brak urządzeń. Dodaj pierwsze powyżej.</div>'}</div>
+  <div class="glass card" style="margin-top:24px">
+    <h2>Ustawienia panelu</h2>
+    <p class="hint">Adres GitHub Pages dla aplikacji (wpisz go w <code>gradle.properties</code> jako <code>ajpitiivi.remotePages</code>): <code>${esc(location.origin + location.pathname.replace(/[^/]*$/, ''))}</code></p>
+    <div class="row">
+      <div><label>Nowe hasło panelu</label><input id="np" type="password" autocomplete="new-password"></div>
+      <div><label>Nowy token GitHuba</label><input id="npat" type="password" autocomplete="off" placeholder="github_pat_…"></div>
+    </div>
+    <button class="small" id="savecfg">Zapisz ustawienia</button>
+  </div>
+  <div class="foot">Zmiany docierają do urządzeń w ciągu ok. 1–2 minut (czas publikacji GitHub Pages). Wszystko w repozytorium jest zaszyfrowane.</div>`;
+
+  const list = $('#list');
+  state.devices.forEach((d, i) => {
+    const [cls, txt] = chipFor(d);
+    const a = d.account || { server: '', username: '', password: '' };
+    const el = document.createElement('div');
+    el.className = 'glass dev'; el.dataset.s = (d.label + ' ' + d.mac + ' ' + a.server + ' ' + a.username).toLowerCase();
+    el.innerHTML = `
+      <div class="dev-head">
+        <div class="dev-ico">📺</div>
+        <div class="dev-main"><div class="dev-name">${esc(d.label || 'Urządzenie bez nazwy')}</div>
+          <div class="mac">${esc(d.mac)} · ${esc(d.code)}</div>
+          <div class="meta">ostatnia zmiana: ${ago(d.updated)}${a.server ? ' · ' + esc(a.username) + ' @ ' + esc(a.server.replace(/^https?:\/\//, '')) : ''}</div></div>
+        <span class="chip ${cls}">${txt}</span>
+      </div>
+      <div class="dev-body">
+        <div class="row"><div><label>Nazwa</label><input data-f="label" value="${esc(d.label)}" maxlength="60"></div>
+          <div><label>Adres serwera (albo cały link M3U)</label><input data-f="server" value="${esc(a.server)}" placeholder="http://serwer.pl:8080"></div></div>
+        <div class="row"><div><label>Użytkownik</label><input data-f="username" value="${esc(a.username)}" autocomplete="off"></div>
+          <div><label>Hasło</label><input data-f="password" value="${esc(a.password)}" autocomplete="off"></div></div>
+        <div class="actions">
+          <button class="primary" data-a="save">Zapisz i wyślij</button>
+          ${d.account ? '<button data-a="resend" title="Wymusza ponowne zalogowanie na urządzeniu">Wyślij ponownie</button><button class="danger" data-a="clear">Usuń listę</button>' : ''}
+          <button class="danger" data-a="delete">Usuń urządzenie</button>
+        </div>
+      </div>`;
+    el.querySelector('.dev-head').onclick = () => el.classList.toggle('open');
+    el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => busy(b, () => deviceAction(i, b.dataset.a, el)));
+    list.appendChild(el);
+  });
+
+  if ($('#q')) $('#q').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); list.querySelectorAll('.dev').forEach(x => x.style.display = !q || x.dataset.s.includes(q) ? '' : 'none'); };
+  $('#lock').onclick = () => { state.password = null; state.pat = null; state.devices = []; start(); };
+  $('#add').onclick = (e) => busy(e.target, async () => {
+    const mac = AJ.normalizeMac($('#nmac').value), code = AJ.normalizeCode($('#ncode').value);
+    if (!mac) throw new Error('Nieprawidłowy kod MAC.');
+    if (!code) throw new Error('Nieprawidłowy kod parowania (12 znaków, np. H9TN-MSF4-BSQ6).');
+    if (state.devices.some(d => d.mac === mac)) throw new Error('To urządzenie już jest na liście.');
+    state.devices.unshift({ mac, code: code.match(/..../g).join('-'), label: $('#nlabel').value.trim(), account: null, rev: 0, updated: 0, published: false });
+    await commit([await indexFile()], 'Panel: nowe urządzenie');
+    toast('Dodano urządzenie. Rozwiń je, żeby przypisać listę.');
+    renderMain(); $('#list .dev')?.classList.add('open');
+  });
+  $('#savecfg').onclick = (e) => busy(e.target, async () => {
+    const np = $('#np').value, npat = $('#npat').value.trim();
+    if (!np && !npat) throw new Error('Wpisz nowe hasło albo nowy token.');
+    if (np && np.length < 10) throw new Error('Hasło musi mieć co najmniej 10 znaków.');
+    if (npat) state.pat = npat;
+    if (np) state.password = np;
+    await commit([await indexFile()], 'Panel: ustawienia');
+    toast('Zapisano ustawienia panelu.');
+    renderMain();
+  });
+}
+
+/** Wersja konfiguracji rośnie zawsze (także po usunięciu i ponownym dodaniu urządzenia). */
+const nextRev = (d) => Math.max((d.rev || 0) + 1, Math.floor(Date.now() / 1000));
+
+async function deviceAction(i, action, el) {
+  const d = state.devices[i];
+  const path = 'd/' + await AJ.deviceFileId(d.mac) + '.json';
+  const files = [];
+  if (action === 'delete') {
+    if (!confirm('Usunąć urządzenie z panelu? Jego lista zostanie usunięta.')) return;
+    if (d.published) files.push({ path, content: null });
+    state.devices.splice(i, 1);
+    files.push(await indexFile());
+    await commit(files, 'Panel: usunięcie urządzenia');
+    toast('Usunięto urządzenie.');
+    return renderMain();
+  }
+  if (action === 'save') {
+    const v = (f) => el.querySelector(`[data-f="${f}"]`).value.trim();
+    let server = v('server'), username = v('username'), password = v('password');
+    const m = server.match(/username=([^&]+).*password=([^&]+)/i);
+    if (m && !username) { username = decodeURIComponent(m[1]); password = decodeURIComponent(m[2]); }
+    if (server) {
+      if (!/^https?:\/\//i.test(server)) server = 'http://' + server;
+      server = server.replace(/\/(get|player_api|panel_api|xmltv)\.php.*$/i, '').replace(/\/+$/, '');
+    }
+    const any = server || username || password, all = server && username && password;
+    if (any && !all) throw new Error('Uzupełnij wszystkie trzy pola: serwer, użytkownik i hasło.');
+    d.label = v('label');
+    const account = all ? { server, username, password } : null;
+    if (JSON.stringify(account) !== JSON.stringify(d.account)) { d.account = account; d.rev = nextRev(d); }
+  } else if (action === 'resend') {
+    d.rev = nextRev(d);
+  } else if (action === 'clear') {
+    if (!confirm('Usunąć listę z urządzenia? Zostanie wylogowane.')) return;
+    d.account = null; d.rev = nextRev(d);
+  }
+  d.updated = Date.now();
+  files.push({ path, content: JSON.stringify(await AJ.sealDevice(d.mac, d.code, { rev: d.rev, label: d.label || null, account: d.account })) });
+  d.published = true;
+  files.push(await indexFile());
+  await commit(files, 'Panel: aktualizacja urządzenia');
+  toast(action === 'clear' ? 'Usunięto listę – urządzenie zostanie wylogowane.' : 'Zapisano – urządzenie pobierze dane w ciągu ok. 1–2 minut.');
+  renderMain();
+  const again = [...document.querySelectorAll('.dev')][state.devices.indexOf(d)]; again?.classList.add('open');
+}
+
+async function start() {
+  Object.assign(state, detectRepo());
+  if (!state.owner || !state.repo) { renderSetup(); return; }
+  app.innerHTML = '<div class="glass center empty">Ładowanie…</div>';
+  try {
+    const idx = await readFile('data/index.json', false);
+    if (idx) renderUnlock(idx); else renderSetup();
+  } catch (e) {
+    renderSetup(); toast(e.message, true);
+  }
+}
+start();
+</script>
+</body>
+</html>
