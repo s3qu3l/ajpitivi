@@ -47,6 +47,19 @@ button.small{padding:6px 12px;font-size:13px}
 .c-orange{color:var(--orange);background:rgba(255,159,10,.12);border-color:rgba(255,159,10,.3)}
 .dev-body{display:none;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
 .dev.open .dev-body{display:block}
+.live{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--dim);min-height:18px}
+.live b{color:var(--text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--faint)}
+.dot.on{background:var(--green);box-shadow:0 0 0 0 rgba(48,209,88,.6);animation:pulse 2s infinite}
+.dot.idle{background:var(--accent)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.55)}70%{box-shadow:0 0 0 8px rgba(48,209,88,0)}100%{box-shadow:0 0 0 0 rgba(48,209,88,0)}}
+.now-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.07)}
+.now-row:first-of-type{border-top:none}
+.now-row .who{font-weight:600;min-width:140px}
+.now-row .what{flex:1;color:var(--text)}
+.now-row .what small{display:block;color:var(--faint);font-size:12px}
+a.tel{color:var(--accent);text-decoration:none;white-space:nowrap}
+a.tel:hover{text-decoration:underline}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .empty{text-align:center;color:var(--dim);padding:40px 20px}
 .center{max-width:460px;margin:10vh auto 0;padding:28px}
@@ -209,10 +222,12 @@ function renderMain() {
       <div><label>Kod MAC</label><input id="nmac" class="mono" placeholder="AA:BB:CC:DD:EE:FF"></div>
       <div><label>Kod parowania</label><input id="ncode" class="mono" placeholder="XXXX-XXXX-XXXX"></div>
       <div><label>Nazwa (np. „Marek – salon”)</label><input id="nlabel" maxlength="60"></div>
+      <div><label>Telefon (opcjonalnie)</label><input id="nphone" type="tel" maxlength="30" placeholder="np. 600 100 200"></div>
     </div>
     <button class="primary" id="add">Dodaj</button>
   </div>
-  ${n ? '<input id="q" placeholder="Szukaj po nazwie, MAC lub serwerze…" style="margin-bottom:14px">' : ''}
+  ${n ? `<div class="glass card"><h2>Teraz oglądają</h2><div id="now"><p class="hint" style="margin:0">Łączenie…</p></div></div>
+  <input id="q" placeholder="Szukaj po nazwie, telefonie, MAC lub serwerze…" style="margin-bottom:14px">` : ''}
   <div id="list">${n ? '' : '<div class="glass empty">Brak urządzeń. Dodaj pierwsze powyżej.</div>'}</div>
   <div class="glass card" style="margin-top:24px">
     <h2>Ustawienia panelu</h2>
@@ -230,18 +245,20 @@ function renderMain() {
     const [cls, txt] = chipFor(d);
     const a = d.account || { server: '', username: '', password: '' };
     const el = document.createElement('div');
-    el.className = 'glass dev'; el.dataset.s = (d.label + ' ' + d.mac + ' ' + a.server + ' ' + a.username).toLowerCase();
+    el.className = 'glass dev'; el.dataset.s = (d.label + ' ' + (d.phone || '') + ' ' + (d.phone || '').replace(/\D/g, '') + ' ' + d.mac + ' ' + a.server + ' ' + a.username).toLowerCase();
     el.innerHTML = `
       <div class="dev-head">
         <div class="dev-ico">📺</div>
         <div class="dev-main"><div class="dev-name">${esc(d.label || 'Urządzenie bez nazwy')}</div>
           <div class="mac">${esc(d.mac)} · ${esc(d.code)}</div>
-          <div class="meta">ostatnia zmiana: ${ago(d.updated)}${a.server ? ' · ' + esc(a.username) + ' @ ' + esc(a.server.replace(/^https?:\/\//, '')) : ''}</div></div>
+          <div class="meta">${d.phone ? `<a class="tel" href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(d.phone)}</a> · ` : ''}ostatnia zmiana: ${ago(d.updated)}${a.server ? ' · ' + esc(a.username) + ' @ ' + esc(a.server.replace(/^https?:\/\//, '')) : ''}</div>
+          <div class="live" data-live="${esc(d.mac)}"></div></div>
         <span class="chip ${cls}">${txt}</span>
       </div>
       <div class="dev-body">
         <div class="row"><div><label>Nazwa</label><input data-f="label" value="${esc(d.label)}" maxlength="60"></div>
-          <div><label>Adres serwera (albo cały link M3U)</label><input data-f="server" value="${esc(a.server)}" placeholder="http://serwer.pl:8080"></div></div>
+          <div><label>Telefon (opcjonalnie)</label><input data-f="phone" type="tel" value="${esc(d.phone || '')}" maxlength="30" placeholder="np. 600 100 200"></div></div>
+        <div class="row"><div><label>Adres serwera (albo cały link M3U)</label><input data-f="server" value="${esc(a.server)}" placeholder="http://serwer.pl:8080"></div></div>
         <div class="row"><div><label>Użytkownik</label><input data-f="username" value="${esc(a.username)}" autocomplete="off"></div>
           <div><label>Hasło</label><input data-f="password" value="${esc(a.password)}" autocomplete="off"></div></div>
         <div class="actions">
@@ -250,19 +267,19 @@ function renderMain() {
           <button class="danger" data-a="delete">Usuń urządzenie</button>
         </div>
       </div>`;
-    el.querySelector('.dev-head').onclick = () => el.classList.toggle('open');
+    el.querySelector('.dev-head').onclick = (e) => { if (!e.target.closest('a')) el.classList.toggle('open'); };
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => busy(b, () => deviceAction(i, b.dataset.a, el)));
     list.appendChild(el);
   });
 
   if ($('#q')) $('#q').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); list.querySelectorAll('.dev').forEach(x => x.style.display = !q || x.dataset.s.includes(q) ? '' : 'none'); };
-  $('#lock').onclick = () => { state.password = null; state.pat = null; state.devices = []; start(); };
+  $('#lock').onclick = () => { stopLive(); state.password = null; state.pat = null; state.devices = []; start(); };
   $('#add').onclick = (e) => busy(e.target, async () => {
     const mac = AJ.normalizeMac($('#nmac').value), code = AJ.normalizeCode($('#ncode').value);
     if (!mac) throw new Error('Nieprawidłowy kod MAC.');
     if (!code) throw new Error('Nieprawidłowy kod parowania (12 znaków, np. H9TN-MSF4-BSQ6).');
     if (state.devices.some(d => d.mac === mac)) throw new Error('To urządzenie już jest na liście.');
-    state.devices.unshift({ mac, code: code.match(/..../g).join('-'), label: $('#nlabel').value.trim(), account: null, rev: 0, updated: 0, published: false });
+    state.devices.unshift({ mac, code: code.match(/..../g).join('-'), label: $('#nlabel').value.trim(), phone: $('#nphone').value.trim(), account: null, rev: 0, updated: 0, published: false });
     await commit([await indexFile()], 'Panel: nowe urządzenie');
     toast('Dodano urządzenie. Rozwiń je, żeby przypisać listę.');
     renderMain(); $('#list .dev')?.classList.add('open');
@@ -277,6 +294,94 @@ function renderMain() {
     toast('Zapisano ustawienia panelu.');
     renderMain();
   });
+  startLive();
+}
+
+/* ---------- Kto co ogląda (na żywo) ----------
+ * Urządzenia wysyłają zaszyfrowany status na ntfy.sh (darmowy serwer powiadomień, bez konta).
+ * Panel go odszyfrowuje kodem parowania – ntfy.sh i postronni widzą tylko szyfr.
+ * Status: s = live | vod | menu | off, t = tytuł, g = grupa, f = od kiedy, at = czas wysłania, m = urządzenie. */
+const NTFY = 'https://ntfy.sh/';
+const live = {};          // mac -> status
+let liveSrc = null, liveKey = '', liveTimer = null, liveByTopic = {};
+
+function stopLive() {
+  if (liveSrc) liveSrc.close();
+  liveSrc = null; liveKey = ''; clearInterval(liveTimer); liveTimer = null;
+}
+
+async function startLive() {
+  const pairs = await Promise.all(state.devices.map(async d => [await AJ.liveTopic(d.mac, d.code), d.mac]));
+  const key = pairs.map(p => p[0]).sort().join(',');
+  if (key === liveKey && liveSrc) { paintLive(); return; }
+  stopLive();
+  liveKey = key; liveByTopic = Object.fromEntries(pairs);
+  if (!pairs.length) return;
+  const topics = pairs.map(p => p[0]).join(',');
+  try {
+    // ostatni znany stan z pamięci ntfy (do 12 h wstecz)
+    const r = await fetch(NTFY + topics + '/json?poll=1&since=12h', { cache: 'no-store' });
+    const lines = (await r.text()).split('\n').filter(Boolean);
+    for (const l of lines) await onLive(JSON.parse(l));
+  } catch (e) { /* brak sieci – spróbuje strumień */ }
+  liveSrc = new EventSource(NTFY + topics + '/sse');
+  liveSrc.onmessage = (e) => { try { onLive(JSON.parse(e.data)); } catch (x) {} };
+  liveTimer = setInterval(paintLive, 20000);
+  paintLive();
+}
+
+async function onLive(m) {
+  if (!m || m.event !== 'message') return;
+  const mac = liveByTopic[m.topic];
+  const d = state.devices.find(x => x.mac === mac);
+  if (!d) return;
+  try {
+    const st = await AJ.openStatus(d.mac, d.code, m.message);
+    if (!live[mac] || (st.at || 0) >= (live[mac].at || 0)) live[mac] = st;
+    paintLive();
+  } catch (e) { /* inny kod parowania albo cudza wiadomość */ }
+}
+
+/** Aktualny stan urządzenia z uwzględnieniem przeterminowania (urządzenie odzywa się co 10–20 min). */
+function liveState(mac) {
+  const st = live[mac];
+  if (!st) return { kind: 'none' };
+  const age = Date.now() / 1000 - (st.at || 0);
+  if ((st.s === 'live' || st.s === 'vod') && age < 13 * 60) return { kind: 'watch', st };
+  if (st.s === 'menu' && age < 23 * 60) return { kind: 'menu', st };
+  return { kind: 'off', st };
+}
+
+function since(sec) {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - sec) / 60));
+  if (m < 1) return 'przed chwilą';
+  if (m < 60) return m + ' min';
+  const h = Math.floor(m / 60);
+  return h + ' h ' + (m % 60) + ' min';
+}
+
+function liveLine(mac) {
+  const { kind, st } = liveState(mac);
+  if (kind === 'watch') {
+    const icon = st.s === 'live' ? '📡' : '🎬';
+    return `<span class="dot on"></span>${icon} <b>${esc(st.t || '?')}</b>${st.g ? ' · ' + esc(st.g) : ''}<span style="color:var(--faint)"> · od ${since(st.f || st.at)}</span>`;
+  }
+  if (kind === 'menu') return `<span class="dot idle"></span>W aplikacji, nic nie ogląda`;
+  if (kind === 'off') return `<span class="dot"></span>Offline · ostatnio ${ago((st.at || 0) * 1000)}`;
+  return `<span class="dot"></span><span style="color:var(--faint)">Brak danych o oglądaniu</span>`;
+}
+
+function paintLive() {
+  document.querySelectorAll('[data-live]').forEach(el => { el.innerHTML = liveLine(el.dataset.live); });
+  const box = $('#now');
+  if (!box) return;
+  const watching = state.devices.map(d => ({ d, ...liveState(d.mac) })).filter(x => x.kind === 'watch' || x.kind === 'menu')
+    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'watch' ? -1 : 1));
+  box.innerHTML = watching.length ? watching.map(({ d, kind, st }) => `
+    <div class="now-row"><span class="dot ${kind === 'watch' ? 'on' : 'idle'}"></span>
+      <div class="who">${esc(d.label || d.mac)}${d.phone ? `<br><a class="tel" style="font-weight:400;font-size:12px" href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(d.phone)}</a>` : ''}</div>
+      <div class="what">${kind === 'watch' ? `${st.s === 'live' ? '📡' : '🎬'} ${esc(st.t || '?')}<small>${st.g ? esc(st.g) + ' · ' : ''}od ${since(st.f || st.at)}${st.m ? ' · ' + esc(st.m) : ''}</small>` : `W aplikacji, nic nie ogląda<small>${st.m ? esc(st.m) : ''}</small>`}</div>
+    </div>`).join('') : '<p class="hint" style="margin:0">Nikt teraz nie ogląda.</p>';
 }
 
 /** Wersja konfiguracji rośnie zawsze (także po usunięciu i ponownym dodaniu urządzenia). */
@@ -307,6 +412,7 @@ async function deviceAction(i, action, el) {
     const any = server || username || password, all = server && username && password;
     if (any && !all) throw new Error('Uzupełnij wszystkie trzy pola: serwer, użytkownik i hasło.');
     d.label = v('label');
+    d.phone = v('phone');
     const account = all ? { server, username, password } : null;
     if (JSON.stringify(account) !== JSON.stringify(d.account)) { d.account = account; d.rev = nextRev(d); }
   } else if (action === 'resend') {

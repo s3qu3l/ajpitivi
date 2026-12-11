@@ -38,14 +38,32 @@ const AJ = (() => {
     return JSON.parse(dec.decode(pt));
   }
 
+  /** Klucz urządzenia (PBKDF2 jest wolne – liczymy raz na urządzenie). */
+  const keyCache = new Map();
+  function deviceKey(mac, code) {
+    const k = mac.toUpperCase() + '|' + normalizeCode(code);
+    if (!keyCache.has(k)) keyCache.set(k, pbkdf2(normalizeCode(code), enc.encode('ajpitiivi:' + mac.toUpperCase()), DEVICE_ITER));
+    return keyCache.get(k);
+  }
+
   /** Zaszyfrowany plik urządzenia: { rev, label, account } */
   async function sealDevice(mac, code, payload) {
-    const key = await pbkdf2(normalizeCode(code), enc.encode('ajpitiivi:' + mac.toUpperCase()), DEVICE_ITER);
-    return { v: 1, ...(await seal(key, payload)) };
+    return { v: 1, ...(await seal(await deviceKey(mac, code), payload)) };
   }
   async function openDevice(mac, code, file) {
-    const key = await pbkdf2(normalizeCode(code), enc.encode('ajpitiivi:' + mac.toUpperCase()), DEVICE_ITER);
-    return open(key, file.iv, file.ct);
+    return open(await deviceKey(mac, code), file.iv, file.ct);
+  }
+
+  /** Kanał ntfy.sh, na który urządzenie zgłasza, co ogląda (nazwa nie zdradza MAC; treść zaszyfrowana). */
+  async function liveTopic(mac, code) {
+    return 'aj' + hex(await sha256('ajpitiivi-live:' + mac.toUpperCase() + ':' + normalizeCode(code))).slice(0, 30);
+  }
+  async function openStatus(mac, code, message) {
+    const f = JSON.parse(message);
+    return open(await deviceKey(mac, code), f.iv, f.ct);
+  }
+  async function sealStatus(mac, code, status) {
+    return JSON.stringify({ v: 1, ...(await seal(await deviceKey(mac, code), status)) });
   }
 
   /** Indeks panelu (token GitHuba + lista urządzeń), zaszyfrowany hasłem panelu. */
@@ -59,6 +77,6 @@ const AJ = (() => {
     return open(key, file.iv, file.ct);
   }
 
-  return { normalizeMac, normalizeCode, deviceFileId, sealDevice, openDevice, sealIndex, openIndex, b64, unb64 };
+  return { normalizeMac, normalizeCode, deviceFileId, sealDevice, openDevice, sealIndex, openIndex, liveTopic, openStatus, sealStatus, b64, unb64 };
 })();
 if (typeof module !== 'undefined') module.exports = AJ;
