@@ -49,6 +49,8 @@ button.small{padding:6px 12px;font-size:13px}
 .c-orange{color:var(--orange);background:rgba(255,159,10,.12);border-color:rgba(255,159,10,.3)}
 .dev-body{display:none;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
 .dev.open .dev-body{display:block}
+.info{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px}.tag{padding:2px 8px;border-radius:999px;border:1px solid var(--rim);color:var(--dim);background:rgba(255,255,255,.05)}.tag.warn{color:var(--orange);border-color:rgba(255,159,10,.35)}.tag.bad{color:var(--pink);border-color:rgba(255,55,95,.35)}.tag.ok{color:var(--green);border-color:rgba(48,209,88,.35)}
+.exp-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rim)}.exp-row:first-of-type{border-top:0}.exp-row .n{flex:1}.exp-row a{color:var(--accent);text-decoration:none;font-weight:600}
 .live{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--dim);min-height:18px}
 .live b{color:var(--text);font-weight:600}
 .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--faint)}
@@ -231,6 +233,17 @@ function renderMain() {
     <div><div class="logo">ajpitiivi</div><div class="sub">Zdalna konfiguracja · ${n} ${plural(n, 'urządzenie', 'urządzenia', 'urządzeń')}</div></div>
     <div class="sp"></div><button class="small" id="lock">Zablokuj</button>
   </header>
+  <div class="glass card" id="expcard" style="display:none">
+    <h2>⏳ Kończące się abonamenty</h2>
+    <p class="hint">Ważność kończy się w ciągu 7 dni albo już minęła. Dane z ostatniego zgłoszenia urządzenia.</p>
+    <div id="explist"></div>
+  </div>
+  <div class="glass card">
+    <h2>📢 Wiadomość do wszystkich</h2>
+    <p class="hint">Pojawi się na każdym urządzeniu jako okienko (raz, aż ktoś kliknie OK). Dociera w ciągu ok. 10 minut albo po ponownym otwarciu aplikacji.</p>
+    <textarea id="bmsg" rows="2" maxlength="1000" placeholder="np. Dziś od 22:00 przerwa techniczna"></textarea>
+    <div class="actions" style="margin-top:10px"><button class="primary" id="bsend">Wyślij do wszystkich</button></div>
+  </div>
   <div class="glass card">
     <h2>Dodaj urządzenie</h2>
     <p class="hint">Oba kody znajomy znajdzie w aplikacji: na ekranie logowania albo w <b>Ustawienia → Urządzenie</b>.</p>
@@ -268,7 +281,8 @@ function renderMain() {
         <div class="dev-main"><div class="dev-name">${esc(d.label || 'Urządzenie bez nazwy')}</div>
           <div class="mac">${esc(d.mac)} · ${esc(d.code)}</div>
           <div class="meta">${a.servers?.length ? '<span title="' + esc(a.servers.join(', ')) + '">🔀 ' + (1 + a.servers.length) + ' serwery' + (a.auto === false ? '' : ' · auto') + '</span> · ' : ''}${d.phone ? `<a class="tel" href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(d.phone)}</a> · ` : ''}ostatnia zmiana: ${ago(d.updated)}${a.server ? ' · ' + esc(a.username) + ' @ ' + esc(a.server.replace(/^https?:\/\//, '')) : ''}</div>
-          <div class="live" data-live="${esc(d.mac)}"></div></div>
+          <div class="live" data-live="${esc(d.mac)}"></div>
+          <div class="info" data-info="${esc(d.mac)}"></div></div>
         <span class="chip ${cls}">${txt}</span>
       </div>
       <div class="dev-body">
@@ -279,7 +293,9 @@ function renderMain() {
         <label class="chk"><input type="checkbox" data-f="auto" ${a.auto === false ? '' : 'checked'}> Automatyczna rotacja – aplikacja sama wybiera szybszy serwer</label>
         <div class="row"><div><label>Użytkownik</label><input data-f="username" value="${esc(a.username)}" autocomplete="off"></div>
           <div><label>Hasło</label><input data-f="password" value="${esc(a.password)}" autocomplete="off"></div></div>
+        <div class="row"><div><label>Wiadomość na to urządzenie${d.msg ? ' (ostatnia: ' + esc(ago(d.msg.id)) + ')' : ''}</label><textarea data-f="msg" rows="2" maxlength="1000" placeholder="np. Abonament kończy się 6 stycznia – zadzwoń"></textarea></div></div>
         <div class="actions">
+          <button data-a="msg">📢 Wyślij wiadomość</button>
           <button class="primary" data-a="save">Zapisz i wyślij</button>
           ${d.account ? '<button data-a="resend" title="Wymusza ponowne zalogowanie na urządzeniu">Wyślij ponownie</button><button class="danger" data-a="clear">Usuń listę</button>' : ''}
           <button class="danger" data-a="delete">Usuń urządzenie</button>
@@ -306,6 +322,22 @@ function renderMain() {
     toast('Dodano urządzenie. Rozwiń je, żeby przypisać listę.');
     renderMain(); $('#list .dev')?.classList.add('open');
   });
+  $('#bsend').onclick = (e) => busy(e.target, async () => {
+    const text = $('#bmsg').value.trim();
+    if (!text) throw new Error('Wpisz treść wiadomości.');
+    if (!state.devices.length) throw new Error('Brak urządzeń.');
+    if (!confirm('Wysłać wiadomość do ' + state.devices.length + ' ' + plural(state.devices.length, 'urządzenia', 'urządzeń', 'urządzeń') + '?')) return;
+    const msg = { id: Date.now(), text }, files = [];
+    for (const d of state.devices) {
+      d.msg = msg;
+      files.push({ path: 'd/' + await AJ.deviceFileId(d.mac) + '.json', content: JSON.stringify(await AJ.sealDevice(d.mac, d.code, devicePayload(d))) });
+      d.published = true;
+    }
+    files.push(await indexFile());
+    await commit(files, 'Panel: wiadomość do wszystkich');
+    toast('Wysłano – urządzenia pokażą wiadomość w ciągu ok. 10 minut.');
+    renderMain();
+  });
   $('#savecfg').onclick = (e) => busy(e.target, async () => {
     const np = $('#np').value, npat = $('#npat').value.trim();
     if (!np && !npat) throw new Error('Wpisz nowe hasło albo nowy token.');
@@ -317,6 +349,8 @@ function renderMain() {
     renderMain();
   });
   startLive();
+  loadLatestVersion();
+  paintLive();
 }
 
 /* ---------- Kto co ogląda (na żywo) ----------
@@ -325,6 +359,51 @@ function renderMain() {
  * Status: s = live | vod | menu | off, t = tytuł, g = grupa, f = od kiedy, at = czas wysłania, m = urządzenie. */
 const NTFY = 'https://ntfy.sh/';
 const live = {};          // mac -> status
+// wersja, serwer, ważność, przycięcia – ostatnie znane (pamiętane w tej przeglądarce, ntfy trzyma tylko 12 h)
+let devInfo = {}; try { devInfo = JSON.parse(localStorage.getItem('aj-devinfo') || '{}'); } catch (e) {}
+let latestVersion = null;
+async function loadLatestVersion() {
+  if (latestVersion !== null) return;
+  latestVersion = '';
+  try {
+    const r = await fetch(`https://api.github.com/repos/${state.owner}/${state.repo}/releases/latest`, { cache: 'no-store' });
+    if (r.ok) latestVersion = String((await r.json()).tag_name || '').replace(/^v/i, '');
+  } catch (e) {}
+  paintLive();
+}
+function verCmp(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+  return 0;
+}
+function fmtDate(sec) { return new Date(sec * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' }); }
+function daysLeft(sec) { return Math.ceil((sec * 1000 - Date.now()) / 86400000); }
+function infoLine(mac) {
+  const i = devInfo[mac];
+  if (!i) return '';
+  const tags = [];
+  const old = latestVersion && verCmp(i.v, latestVersion) < 0;
+  tags.push(`<span class="tag ${old ? 'warn' : 'ok'}">📱 ${esc(i.v)}${old ? ' · stara wersja' : ''}</span>`);
+  if (i.srv) tags.push(`<span class="tag">🔀 ${esc(i.srv)}</span>`);
+  if (i.exp) { const d = daysLeft(i.exp); tags.push(`<span class="tag ${d < 0 ? 'bad' : d <= 7 ? 'warn' : ''}">⏳ ${d < 0 ? 'wygasło ' : 'do '}${fmtDate(i.exp)}</span>`); }
+  if (i.st3 != null) tags.push(`<span class="tag ${i.st1 >= 10 ? 'bad' : i.st1 >= 3 ? 'warn' : ''}" title="Przycięcia obrazu na żywo">⚠️ przycięcia: 24 h ${i.st1} · 3 dni ${i.st3}</span>`);
+  return tags.join('');
+}
+function paintExpiring() {
+  const card = $('#expcard'), box = $('#explist');
+  if (!card || !box) return;
+  const rows = state.devices.map(d => ({ d, i: devInfo[d.mac] }))
+    .filter(x => x.i && x.i.exp && daysLeft(x.i.exp) <= 7 && daysLeft(x.i.exp) > -30)
+    .sort((a, b) => a.i.exp - b.i.exp);
+  card.style.display = rows.length ? '' : 'none';
+  box.innerHTML = rows.map(({ d, i }) => {
+    const left = daysLeft(i.exp);
+    const tel = (d.phone || '').replace(/[^\d+]/g, '');
+    const when = left < 0 ? `wygasło ${fmtDate(i.exp)}` : left === 0 ? 'kończy się dziś' : `za ${left} ${plural(left, 'dzień', 'dni', 'dni')} (${fmtDate(i.exp)})`;
+    const sms = 'Cześć! Twój abonament TV ' + (left < 0 ? 'wygasł ' : 'kończy się ') + fmtDate(i.exp) + '. Daj znać, czy przedłużamy 🙂';
+    return `<div class="exp-row"><div class="n"><b>${esc(d.label || d.mac)}</b><div class="meta">${when}</div></div>${tel ? `<a href="tel:${esc(tel)}">📞 Zadzwoń</a><a href="sms:${esc(tel)}?body=${encodeURIComponent(sms)}">💬 SMS</a>` : '<span class="meta">brak telefonu</span>'}</div>`;
+  }).join('');
+}
 let liveSrc = null, liveKey = '', liveTimer = null, liveByTopic = {};
 
 function stopLive() {
@@ -360,6 +439,10 @@ async function onLive(m) {
   try {
     const st = await AJ.openStatus(d.mac, d.code, m.message);
     if (!live[mac] || (st.at || 0) >= (live[mac].at || 0)) live[mac] = st;
+    if (st.v && (!devInfo[mac] || (st.at || 0) >= (devInfo[mac].at || 0))) {
+      devInfo[mac] = { v: st.v, srv: st.srv, exp: st.exp, st1: st.st1, st3: st.st3, at: st.at };
+      try { localStorage.setItem('aj-devinfo', JSON.stringify(devInfo)); } catch (e) {}
+    }
     paintLive();
   } catch (e) { /* inny kod parowania albo cudza wiadomość */ }
 }
@@ -395,6 +478,8 @@ function liveLine(mac) {
 
 function paintLive() {
   document.querySelectorAll('[data-live]').forEach(el => { el.innerHTML = liveLine(el.dataset.live); });
+  document.querySelectorAll('[data-info]').forEach(el => { el.innerHTML = infoLine(el.dataset.info); });
+  paintExpiring();
   const box = $('#now');
   if (!box) return;
   const watching = state.devices.map(d => ({ d, ...liveState(d.mac) })).filter(x => x.kind === 'watch' || x.kind === 'menu')
@@ -408,6 +493,11 @@ function paintLive() {
 
 /** Wersja konfiguracji rośnie zawsze (także po usunięciu i ponownym dodaniu urządzenia). */
 const nextRev = (d) => Math.max((d.rev || 0) + 1, Math.floor(Date.now() / 1000));
+
+/** Zawartość zaszyfrowanego pliku urządzenia. */
+function devicePayload(d) {
+  return { rev: d.rev, label: d.label || null, account: d.account, msg: d.msg || null };
+}
 
 async function deviceAction(i, action, el) {
   const d = state.devices[i];
@@ -440,6 +530,10 @@ async function deviceAction(i, action, el) {
     if (!servers.length && server) servers = mirrorsOf(server);
     const account = all ? { server, username, password, servers, auto } : null;
     if (JSON.stringify(account) !== JSON.stringify(d.account)) { d.account = account; d.rev = nextRev(d); }
+  } else if (action === 'msg') {
+    const text = el.querySelector('[data-f="msg"]').value.trim();
+    if (!text) throw new Error('Wpisz treść wiadomości.');
+    d.msg = { id: Date.now(), text };
   } else if (action === 'resend') {
     d.rev = nextRev(d);
   } else if (action === 'clear') {
@@ -447,10 +541,11 @@ async function deviceAction(i, action, el) {
     d.account = null; d.rev = nextRev(d);
   }
   d.updated = Date.now();
-  files.push({ path, content: JSON.stringify(await AJ.sealDevice(d.mac, d.code, { rev: d.rev, label: d.label || null, account: d.account })) });
+  files.push({ path, content: JSON.stringify(await AJ.sealDevice(d.mac, d.code, devicePayload(d))) });
   d.published = true;
   files.push(await indexFile());
   await commit(files, 'Panel: aktualizacja urządzenia');
+  if (action === 'msg') { toast('Wysłano wiadomość – pojawi się w ciągu ok. 10 minut.'); renderMain(); return; }
   toast(action === 'clear' ? 'Usunięto listę – urządzenie zostanie wylogowane.' : 'Zapisano – urządzenie pobierze dane w ciągu ok. 1–2 minut.');
   renderMain();
   const again = [...document.querySelectorAll('.dev')][state.devices.indexOf(d)]; again?.classList.add('open');
