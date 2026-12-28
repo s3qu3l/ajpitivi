@@ -20,7 +20,9 @@ header .sub{color:var(--dim);font-size:13px}
 .card{padding:18px 20px;margin-bottom:12px}
 h2{font-size:17px;margin:0 0 4px}
 p.hint{color:var(--dim);margin:0 0 14px;font-size:13px}
-input{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--rim);background:rgba(255,255,255,.06);color:var(--text);font:inherit;outline:none}
+input,textarea{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--rim);background:rgba(255,255,255,.06);color:var(--text);font:inherit;outline:none}
+textarea{resize:vertical;min-height:46px}
+.chk{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--text);cursor:pointer}.chk input{width:auto;accent-color:var(--accent)}
 input:focus{border-color:rgba(255,255,255,.7);background:rgba(255,255,255,.1)}
 input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.5px;text-transform:uppercase}
 label{display:block;font-size:12px;color:var(--dim);margin:0 0 5px 4px}
@@ -86,6 +88,20 @@ const LS = 'ajpanel.repo';
 let state = { owner: '', repo: '', branch: 'main', password: null, pat: null, devices: [] };
 
 // ---------- pomocnicze ----------
+/* Znane serwery lustrzane – ta sama lista pod innym adresem (wpisywane automatycznie). */
+const MIRRORS = [['vpn.trxdnscloud.ru', 'line.trxdnscloud.ru']];
+function normServer(s) {
+  s = String(s || '').trim(); if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  return s.replace(/\/(get|player_api|panel_api|xmltv)\.php.*$/i, '').replace(/\/+$/, '');
+}
+function mirrorsOf(server) {
+  try {
+    const u = new URL(normServer(server)), h = u.hostname.toLowerCase();
+    const g = MIRRORS.find(g => g.includes(h)); if (!g) return [];
+    return g.filter(x => x !== h).map(x => u.protocol + '//' + x + (u.port ? ':' + u.port : '') + u.pathname.replace(/\/+$/, ''));
+  } catch (e) { return []; }
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 let toastTimer;
 function toast(msg, err = false) {
@@ -251,7 +267,7 @@ function renderMain() {
         <div class="dev-ico">📺</div>
         <div class="dev-main"><div class="dev-name">${esc(d.label || 'Urządzenie bez nazwy')}</div>
           <div class="mac">${esc(d.mac)} · ${esc(d.code)}</div>
-          <div class="meta">${d.phone ? `<a class="tel" href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(d.phone)}</a> · ` : ''}ostatnia zmiana: ${ago(d.updated)}${a.server ? ' · ' + esc(a.username) + ' @ ' + esc(a.server.replace(/^https?:\/\//, '')) : ''}</div>
+          <div class="meta">${a.servers?.length ? '<span title="' + esc(a.servers.join(', ')) + '">🔀 ' + (1 + a.servers.length) + ' serwery' + (a.auto === false ? '' : ' · auto') + '</span> · ' : ''}${d.phone ? `<a class="tel" href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(d.phone)}</a> · ` : ''}ostatnia zmiana: ${ago(d.updated)}${a.server ? ' · ' + esc(a.username) + ' @ ' + esc(a.server.replace(/^https?:\/\//, '')) : ''}</div>
           <div class="live" data-live="${esc(d.mac)}"></div></div>
         <span class="chip ${cls}">${txt}</span>
       </div>
@@ -259,6 +275,8 @@ function renderMain() {
         <div class="row"><div><label>Nazwa</label><input data-f="label" value="${esc(d.label)}" maxlength="60"></div>
           <div><label>Telefon (opcjonalnie)</label><input data-f="phone" type="tel" value="${esc(d.phone || '')}" maxlength="30" placeholder="np. 600 100 200"></div></div>
         <div class="row"><div><label>Adres serwera (albo cały link M3U)</label><input data-f="server" value="${esc(a.server)}" placeholder="http://serwer.pl:8080"></div></div>
+        <div class="row"><div><label>Serwery zapasowe – ta sama lista pod innym adresem (jeden w linii)</label><textarea data-f="servers" rows="2" placeholder="https://line.serwer.pl">${esc((a.servers ?? mirrorsOf(a.server)).join('\n'))}</textarea></div></div>
+        <label class="chk"><input type="checkbox" data-f="auto" ${a.auto === false ? '' : 'checked'}> Automatyczna rotacja – aplikacja sama wybiera szybszy serwer</label>
         <div class="row"><div><label>Użytkownik</label><input data-f="username" value="${esc(a.username)}" autocomplete="off"></div>
           <div><label>Hasło</label><input data-f="password" value="${esc(a.password)}" autocomplete="off"></div></div>
         <div class="actions">
@@ -267,6 +285,10 @@ function renderMain() {
           <button class="danger" data-a="delete">Usuń urządzenie</button>
         </div>
       </div>`;
+    // wpisany znany serwer – zapasowy uzupełnia się sam
+    const srvIn = el.querySelector('[data-f="server"]'), altIn = el.querySelector('[data-f="servers"]');
+    srvIn.oninput = () => { if (!altIn.dataset.touched) altIn.value = mirrorsOf(srvIn.value).join('\n'); };
+    altIn.oninput = () => { altIn.dataset.touched = '1'; };
     el.querySelector('.dev-head').onclick = (e) => { if (!e.target.closest('a')) el.classList.toggle('open'); };
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => busy(b, () => deviceAction(i, b.dataset.a, el)));
     list.appendChild(el);
@@ -413,7 +435,10 @@ async function deviceAction(i, action, el) {
     if (any && !all) throw new Error('Uzupełnij wszystkie trzy pola: serwer, użytkownik i hasło.');
     d.label = v('label');
     d.phone = v('phone');
-    const account = all ? { server, username, password } : null;
+    const auto = el.querySelector('[data-f="auto"]').checked;
+    let servers = [...new Set(v('servers').split(/[\n,;\s]+/).map(normServer).filter(s => s && s !== server))];
+    if (!servers.length && server) servers = mirrorsOf(server);
+    const account = all ? { server, username, password, servers, auto } : null;
     if (JSON.stringify(account) !== JSON.stringify(d.account)) { d.account = account; d.rev = nextRev(d); }
   } else if (action === 'resend') {
     d.rev = nextRev(d);
