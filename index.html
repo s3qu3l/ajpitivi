@@ -90,20 +90,60 @@ const LS = 'ajpanel.repo';
 let state = { owner: '', repo: '', branch: 'main', password: null, pat: null, devices: [] };
 
 // ---------- pomocnicze ----------
-/* Znane serwery lustrzane – ta sama lista pod innym adresem (wpisywane automatycznie). */
-const MIRRORS = [['vpn.trxdnscloud.ru', 'line.trxdnscloud.ru']];
+/* Znane serwery lustrzane – ta sama lista pod innym adresem (wpisywane automatycznie).
+ * Dwa ostatnie to serwery awaryjne – aplikacja użyje ich dopiero, gdy główne nie działają. */
+const MIRRORS = [['https://vpn.trxdnscloud.ru', 'https://line.trxdnscloud.ru', 'http://2222.tvdragon.com:80', 'http://line.tx-4k.com']];
+const DEFAULT_SERVER = MIRRORS[0][0];
+function hostOf(u) { try { return new URL(normServer(u)).hostname.toLowerCase(); } catch (e) { return ''; } }
 function normServer(s) {
   s = String(s || '').trim(); if (!s) return '';
   if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
   return s.replace(/\/(get|player_api|panel_api|xmltv)\.php.*$/i, '').replace(/\/+$/, '');
 }
 function mirrorsOf(server) {
-  try {
-    const u = new URL(normServer(server)), h = u.hostname.toLowerCase();
-    const g = MIRRORS.find(g => g.includes(h)); if (!g) return [];
-    return g.filter(x => x !== h).map(x => u.protocol + '//' + x + (u.port ? ':' + u.port : '') + u.pathname.replace(/\/+$/, ''));
-  } catch (e) { return []; }
+  const h = hostOf(server); if (!h) return [];
+  const g = MIRRORS.find(g => g.some(x => hostOf(x) === h)); if (!g) return [];
+  return g.filter(x => hostOf(x) !== h);
 }
+/** Lista z pól formularza: { server, username, password, servers, auto } albo null (puste) / błąd (niepełne). */
+function buildAccount(serverRaw, serversRaw, username, password, auto) {
+  let server = String(serverRaw || '').trim();
+  const m = server.match(/username=([^&]+).*password=([^&]+)/i);
+  if (m && !username) { username = decodeURIComponent(m[1]); password = decodeURIComponent(m[2]); }
+  server = normServer(server);
+  const any = server || username || password, all = server && username && password;
+  if (any && !all) throw new Error('Uzupełnij wszystkie trzy pola: serwer, użytkownik i hasło.');
+  if (!all) return null;
+  let servers = [...new Set(String(serversRaw || '').split(/[\n,;\s]+/).map(normServer).filter(x => x && x !== server))];
+  if (!servers.length) servers = mirrorsOf(server);
+  return { server, username, password, servers, auto };
+}
+/** Zapisuje listę na urządzeniu (plik zaszyfrowany kodem parowania). */
+async function publishDevice(d) {
+  d.updated = Date.now();
+  const f = { path: 'd/' + await AJ.deviceFileId(d.mac) + '.json', content: JSON.stringify(await AJ.sealDevice(d.mac, d.code, devicePayload(d))) };
+  d.published = true;
+  return f;
+}
+/** Pola listy (serwer, zapasowe, rotacja, login, hasło) – wspólne dla urządzenia, hurtowego dodawania i przypisywania. */
+function accountFields(prefix, a) {
+  const srv = a?.server || DEFAULT_SERVER;
+  return `<div class="row"><div><label>Adres serwera (albo cały link M3U)</label><input ${prefix}="server" value="${esc(srv)}" placeholder="http://serwer.pl:8080"></div></div>
+    <div class="row"><div><label>Serwery zapasowe i awaryjne – ta sama lista pod innym adresem (jeden w linii)</label><textarea ${prefix}="servers" rows="3">${esc((a?.servers ?? mirrorsOf(srv)).join('\n'))}</textarea></div></div>
+    <label class="chk"><input type="checkbox" ${prefix}="auto" ${a?.auto === false ? '' : 'checked'}> Automatyczna rotacja – aplikacja sama wybiera szybszy serwer (awaryjne tylko przy awarii)</label>
+    <div class="row"><div><label>Użytkownik</label><input ${prefix}="username" value="${esc(a?.username || '')}" autocomplete="off"></div>
+      <div><label>Hasło</label><input ${prefix}="password" value="${esc(a?.password || '')}" autocomplete="off"></div></div>`;
+}
+function readAccount(root, prefix) {
+  const q = (f) => root.querySelector(`[${prefix}="${f}"]`);
+  return buildAccount(q('server').value, q('servers').value, q('username').value.trim(), q('password').value.trim(), q('auto').checked);
+}
+function wireMirrors(root, prefix) {
+  const srvIn = root.querySelector(`[${prefix}="server"]`), altIn = root.querySelector(`[${prefix}="servers"]`);
+  srvIn.oninput = () => { if (!altIn.dataset.touched) altIn.value = mirrorsOf(srvIn.value).join('\n'); };
+  altIn.oninput = () => { altIn.dataset.touched = '1'; };
+}
+const selected = new Set();   // zaznaczone urządzenia (MAC) do działań hurtowych
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 let toastTimer;
 function toast(msg, err = false) {
@@ -255,6 +295,25 @@ function renderMain() {
     </div>
     <button class="primary" id="add">Dodaj</button>
   </div>
+  <div class="glass card">
+    <h2>👥 Dodaj wiele urządzeń naraz</h2>
+    <p class="hint">Każde urządzenie w osobnej linii: <b>MAC kod-parowania nazwa telefon</b> (nazwa i telefon opcjonalnie), np.<br><code>AA:BB:CC:DD:EE:FF H9TN-MSF4-BSQ6 Marek salon 600100200</code></p>
+    <textarea id="bulk" rows="5" class="mono" placeholder="AA:BB:CC:DD:EE:FF H9TN-MSF4-BSQ6 Marek – salon 600 100 200"></textarea>
+    <label class="chk" style="margin-top:12px"><input type="checkbox" id="bulkacc"> Od razu przypisz wszystkim tę samą listę</label>
+    <div id="bulkaccbox" style="display:none">${accountFields('data-b', null)}</div>
+    <button class="primary" id="bulkadd">Dodaj wszystkie</button>
+  </div>
+  <div class="glass card" id="selcard" style="display:none">
+    <h2>☑️ Zaznaczone: <span id="selcount">0</span></h2>
+    <p class="hint">Przypisz jedną listę albo wyślij wiadomość do wszystkich zaznaczonych urządzeń naraz.</p>
+    ${accountFields('data-s', null)}
+    <div class="actions">
+      <button class="primary" id="selassign">Przypisz listę zaznaczonym</button>
+      <button id="selmsg">📢 Wiadomość do zaznaczonych</button>
+      <button id="selall">Zaznacz wszystkie widoczne</button>
+      <button id="selnone">Odznacz</button>
+    </div>
+  </div>
   ${n ? `<div class="glass card"><h2>Teraz oglądają</h2><div id="now"><p class="hint" style="margin:0">Łączenie…</p></div></div>
   <input id="q" placeholder="Szukaj po nazwie, telefonie, MAC lub serwerze…" style="margin-bottom:14px">` : ''}
   <div id="list">${n ? '' : '<div class="glass empty">Brak urządzeń. Dodaj pierwsze powyżej.</div>'}</div>
@@ -277,6 +336,7 @@ function renderMain() {
     el.className = 'glass dev'; el.dataset.s = (d.label + ' ' + (d.phone || '') + ' ' + (d.phone || '').replace(/\D/g, '') + ' ' + d.mac + ' ' + a.server + ' ' + a.username).toLowerCase();
     el.innerHTML = `
       <div class="dev-head">
+        <input type="checkbox" class="sel" data-sel="${esc(d.mac)}" ${selected.has(d.mac) ? 'checked' : ''} title="Zaznacz do działań hurtowych" style="width:20px;height:20px;flex:none;accent-color:var(--accent)">
         <div class="dev-ico">📺</div>
         <div class="dev-main"><div class="dev-name">${esc(d.label || 'Urządzenie bez nazwy')}</div>
           <div class="mac">${esc(d.mac)} · ${esc(d.code)}</div>
@@ -288,11 +348,7 @@ function renderMain() {
       <div class="dev-body">
         <div class="row"><div><label>Nazwa</label><input data-f="label" value="${esc(d.label)}" maxlength="60"></div>
           <div><label>Telefon (opcjonalnie)</label><input data-f="phone" type="tel" value="${esc(d.phone || '')}" maxlength="30" placeholder="np. 600 100 200"></div></div>
-        <div class="row"><div><label>Adres serwera (albo cały link M3U)</label><input data-f="server" value="${esc(a.server)}" placeholder="http://serwer.pl:8080"></div></div>
-        <div class="row"><div><label>Serwery zapasowe – ta sama lista pod innym adresem (jeden w linii)</label><textarea data-f="servers" rows="2" placeholder="https://line.serwer.pl">${esc((a.servers ?? mirrorsOf(a.server)).join('\n'))}</textarea></div></div>
-        <label class="chk"><input type="checkbox" data-f="auto" ${a.auto === false ? '' : 'checked'}> Automatyczna rotacja – aplikacja sama wybiera szybszy serwer</label>
-        <div class="row"><div><label>Użytkownik</label><input data-f="username" value="${esc(a.username)}" autocomplete="off"></div>
-          <div><label>Hasło</label><input data-f="password" value="${esc(a.password)}" autocomplete="off"></div></div>
+        ${accountFields('data-f', d.account)}
         <div class="row"><div><label>Wiadomość na to urządzenie${d.msg ? ' (ostatnia: ' + esc(ago(d.msg.id)) + ')' : ''}</label><textarea data-f="msg" rows="2" maxlength="1000" placeholder="np. Abonament kończy się 6 stycznia – zadzwoń"></textarea></div></div>
         <div class="actions">
           <button data-a="msg">📢 Wyślij wiadomość</button>
@@ -301,11 +357,10 @@ function renderMain() {
           <button class="danger" data-a="delete">Usuń urządzenie</button>
         </div>
       </div>`;
-    // wpisany znany serwer – zapasowy uzupełnia się sam
-    const srvIn = el.querySelector('[data-f="server"]'), altIn = el.querySelector('[data-f="servers"]');
-    srvIn.oninput = () => { if (!altIn.dataset.touched) altIn.value = mirrorsOf(srvIn.value).join('\n'); };
-    altIn.oninput = () => { altIn.dataset.touched = '1'; };
-    el.querySelector('.dev-head').onclick = (e) => { if (!e.target.closest('a')) el.classList.toggle('open'); };
+    // wpisany znany serwer – zapasowe uzupełniają się same
+    wireMirrors(el, 'data-f');
+    el.querySelector('.sel').onchange = (e) => { e.target.checked ? selected.add(d.mac) : selected.delete(d.mac); paintSel(); };
+    el.querySelector('.dev-head').onclick = (e) => { if (!e.target.closest('a') && !e.target.closest('.sel')) el.classList.toggle('open'); };
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => busy(b, () => deviceAction(i, b.dataset.a, el)));
     list.appendChild(el);
   });
@@ -322,6 +377,69 @@ function renderMain() {
     toast('Dodano urządzenie. Rozwiń je, żeby przypisać listę.');
     renderMain(); $('#list .dev')?.classList.add('open');
   });
+  // ---------- hurtowo ----------
+  $('#bulkacc').onchange = (e) => { $('#bulkaccbox').style.display = e.target.checked ? '' : 'none'; };
+  wireMirrors($('#bulkaccbox'), 'data-b');
+  wireMirrors($('#selcard'), 'data-s');
+  $('#bulkadd').onclick = (e) => busy(e.target, async () => {
+    const lines = $('#bulk').value.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) throw new Error('Wpisz co najmniej jedno urządzenie.');
+    const account = $('#bulkacc').checked ? readAccount($('#bulkaccbox'), 'data-b') : null;
+    if ($('#bulkacc').checked && !account) throw new Error('Uzupełnij listę: serwer, użytkownik i hasło.');
+    const added = [], errors = [];
+    for (const line of lines) {
+      const macM = line.match(/([0-9a-f]{2}[:\-]?){5}[0-9a-f]{2}/i);
+      const mac = macM && AJ.normalizeMac(macM[0]);
+      let rest = macM ? line.replace(macM[0], ' ') : line;
+      const codeM = rest.match(/\b[0-9A-Z]{4}-?[0-9A-Z]{4}-?[0-9A-Z]{4}\b/i);
+      const code = codeM && AJ.normalizeCode(codeM[0]);
+      if (!mac || !code) { errors.push(line); continue; }
+      rest = rest.replace(codeM[0], ' ').replace(/[;,\t]+/g, ' ').trim();
+      const phoneM = rest.match(/\+?\d[\d \-]{7,}\d/);
+      const phone = phoneM ? phoneM[0].trim() : '';
+      const label = (phoneM ? rest.replace(phoneM[0], ' ') : rest).replace(/\s+/g, ' ').trim();
+      if (state.devices.some(d => d.mac === mac) || added.some(d => d.mac === mac)) { errors.push(line + ' (już jest)'); continue; }
+      added.push({ mac, code: code.match(/..../g).join('-'), label, phone, account: null, rev: 0, updated: 0, published: false });
+    }
+    if (!added.length) throw new Error('Nie rozpoznano żadnego urządzenia. Sprawdź MAC i kod parowania.');
+    const files = [];
+    for (const d of added) {
+      if (account) { d.account = { ...account }; d.rev = nextRev(d); files.push(await publishDevice(d)); }
+    }
+    state.devices.unshift(...added);
+    files.push(await indexFile());
+    await commit(files, 'Panel: hurtowe dodanie urządzeń');
+    toast(`Dodano ${added.length} ${plural(added.length, 'urządzenie', 'urządzenia', 'urządzeń')}` + (account ? ' z listą' : '') + (errors.length ? ` · pominięto ${errors.length}: ${errors.join(' | ')}` : ''), errors.length > 0);
+    renderMain();
+  });
+  $('#selassign').onclick = (e) => busy(e.target, async () => {
+    const devs = state.devices.filter(d => selected.has(d.mac));
+    if (!devs.length) throw new Error('Zaznacz urządzenia.');
+    const account = readAccount($('#selcard'), 'data-s');
+    if (!account) throw new Error('Uzupełnij listę: serwer, użytkownik i hasło.');
+    if (!confirm(`Przypisać tę listę do ${devs.length} ${plural(devs.length, 'urządzenia', 'urządzeń', 'urządzeń')}?`)) return;
+    const files = [];
+    for (const d of devs) { d.account = { ...account }; d.rev = nextRev(d); files.push(await publishDevice(d)); }
+    files.push(await indexFile());
+    await commit(files, 'Panel: lista dla zaznaczonych');
+    toast('Przypisano listę – urządzenia pobiorą ją w ciągu ok. 1–2 minut.');
+    selected.clear(); renderMain();
+  });
+  $('#selmsg').onclick = (e) => busy(e.target, async () => {
+    const devs = state.devices.filter(d => selected.has(d.mac));
+    if (!devs.length) throw new Error('Zaznacz urządzenia.');
+    const text = prompt('Treść wiadomości do ' + devs.length + ' ' + plural(devs.length, 'urządzenia', 'urządzeń', 'urządzeń') + ':');
+    if (!text || !text.trim()) return;
+    const msg = { id: Date.now(), text: text.trim() }, files = [];
+    for (const d of devs) { d.msg = msg; files.push(await publishDevice(d)); }
+    files.push(await indexFile());
+    await commit(files, 'Panel: wiadomość do zaznaczonych');
+    toast('Wysłano wiadomość do zaznaczonych.');
+    renderMain();
+  });
+  $('#selall').onclick = () => { $('#list').querySelectorAll('.dev').forEach(x => { if (x.style.display !== 'none') { const c = x.querySelector('.sel'); c.checked = true; selected.add(c.dataset.sel); } }); paintSel(); };
+  $('#selnone').onclick = () => { selected.clear(); document.querySelectorAll('.sel').forEach(c => c.checked = false); paintSel(); };
+  paintSel();
   $('#bsend').onclick = (e) => busy(e.target, async () => {
     const text = $('#bmsg').value.trim();
     if (!text) throw new Error('Wpisz treść wiadomości.');
@@ -494,6 +612,13 @@ function paintLive() {
 /** Wersja konfiguracji rośnie zawsze (także po usunięciu i ponownym dodaniu urządzenia). */
 const nextRev = (d) => Math.max((d.rev || 0) + 1, Math.floor(Date.now() / 1000));
 
+function paintSel() {
+  for (const m of [...selected]) if (!state.devices.some(d => d.mac === m)) selected.delete(m);
+  const card = $('#selcard'); if (!card) return;
+  card.style.display = selected.size ? '' : 'none';
+  $('#selcount').textContent = selected.size;
+}
+
 /** Zawartość zaszyfrowanego pliku urządzenia. */
 function devicePayload(d) {
   return { rev: d.rev, label: d.label || null, account: d.account, msg: d.msg || null };
@@ -514,21 +639,11 @@ async function deviceAction(i, action, el) {
   }
   if (action === 'save') {
     const v = (f) => el.querySelector(`[data-f="${f}"]`).value.trim();
-    let server = v('server'), username = v('username'), password = v('password');
-    const m = server.match(/username=([^&]+).*password=([^&]+)/i);
-    if (m && !username) { username = decodeURIComponent(m[1]); password = decodeURIComponent(m[2]); }
-    if (server) {
-      if (!/^https?:\/\//i.test(server)) server = 'http://' + server;
-      server = server.replace(/\/(get|player_api|panel_api|xmltv)\.php.*$/i, '').replace(/\/+$/, '');
-    }
-    const any = server || username || password, all = server && username && password;
-    if (any && !all) throw new Error('Uzupełnij wszystkie trzy pola: serwer, użytkownik i hasło.');
+    // sam domyślny adres bez loginu i hasła = brak listy (nie wymuszamy wypełniania)
+    const onlyDefault = !v('username') && !v('password');
+    const account = onlyDefault ? null : readAccount(el, 'data-f');
     d.label = v('label');
     d.phone = v('phone');
-    const auto = el.querySelector('[data-f="auto"]').checked;
-    let servers = [...new Set(v('servers').split(/[\n,;\s]+/).map(normServer).filter(s => s && s !== server))];
-    if (!servers.length && server) servers = mirrorsOf(server);
-    const account = all ? { server, username, password, servers, auto } : null;
     if (JSON.stringify(account) !== JSON.stringify(d.account)) { d.account = account; d.rev = nextRev(d); }
   } else if (action === 'msg') {
     const text = el.querySelector('[data-f="msg"]').value.trim();
